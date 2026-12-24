@@ -9,17 +9,26 @@ const ESCAPE = /([\\`*_[\]#])/g
 
 const escapeMd = (s) => s.replace(ESCAPE, '\\$1')
 
+const SURROUND_SPACE = /^(\s*)(\S(?:[\s\S]*\S)?)(\s*)$/
+function splitSurroundSpace(s) {
+  let match = s.match(SURROUND_SPACE)
+  if (match) {
+    return match.slice(1,4)
+  }
+  return ["", s, ""]
+}
+
 function inline(node) {
   if (node.type === 'hardBreak') return '  \n'
   if (node.type !== 'text') return (node.content ?? []).map(inline).join('')
 
-  let text = escapeMd(node.text ?? '')
+  let [ls, text, ts] = splitSurroundSpace(escapeMd(node.text ?? ''))
   for (const mark of node.marks ?? []) {
     if (mark.type === 'bold') text = `**${text}**`
     else if (mark.type === 'italic') text = `*${text}*`
     else if (mark.type === 'underline') text = `<u>${text}</u>`
   }
-  return text
+  return ls+text+ts
 }
 
 function block(node) {
@@ -28,8 +37,11 @@ function block(node) {
       return (node.content ?? []).map(inline).join('')
     case 'heading': {
       const level = node.attrs?.level ?? 2
+      // Headings shouldn't contain linebreaks, it's a formatting mistake if they do, so replace with spaces
+      // <br> in H1 breaks the corresponding pandoc TOC entry. foliate renders <br> inside headings, koreader does not
+      const content = (node.content ?? []).map(inline).join('').replace("\n", " ")
       // The post title is the H1, so author headings nest one level below it.
-      return `${'#'.repeat(Math.min(level + 1, 6))} ${(node.content ?? []).map(inline).join('')}`
+      return `${'#'.repeat(Math.min(level + 1, 6))} ${content}`
     }
     case 'blockquote':
       return (node.content ?? [])

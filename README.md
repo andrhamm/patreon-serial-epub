@@ -61,9 +61,28 @@ npm run list 15
 
 If a story post is missing, add its id to `extraPostIds` in `book.config.json`. If something that isn't a chapter got included, add its id to `skipPostIds`. These overrides beat the title matching, so reach for them before touching the `include` / `exclude` patterns.
 
+**The author posts out of order, or titles are too messy to match.** If the creator keeps a Patreon collection for the book, build from that instead. Add its link to `book.config.json`:
+
+```json
+"collectionUrl": "https://www.patreon.com/collection/1234567",
+"collectionOrder": "published"
+```
+
+The collection then decides which posts are in the book. The starting post and the `include` / `exclude` patterns are ignored. `skipPostIds` still works, and so does `extraPostIds` for posts the collection is missing — but only with `"collectionOrder": "published"`, since a creator's own arrangement has no place to put a post it doesn't contain. `collectionOrder` picks the reading order:
+
+| Value | Order |
+|---|---|
+| `published` (default) | oldest post first, by publish date |
+| `collection` | exactly as the creator arranged the collection |
+| `collection-reversed` | the creator's arrangement, last to first. Use this for collections kept newest-first |
+
+Run `npm run list 200` to hear the whole collection read out in book order, numbered, before you build. Collections are maintained by hand: if a chapter is missing from the epub, check whether it is missing from the collection itself, then ask the creator to add it or add its id to `extraPostIds`.
+
 **"your tier cannot read it"** — that post is above your membership level. Nothing to fix here.
 
 **The browser won't start** — a previous run may still have it open: `pkill -f ff-profile`.
+
+**A nodejs error appears** — stack traces are hidden by default. If you need them for troubleshooting, set the `PSE_DEBUG` environment variable, e.g. `PSE_DEBUG=1 npm run ...`
 
 ## 1Password users (optional)
 
@@ -80,7 +99,7 @@ It finds the item whose URL matches `patreon.com`, prompts for your fingerprint,
 ```
 npm run login     Firefox + persistent profile in .auth/  → Patreon session
 npm run init      resolve creator → campaign id, pick anchor post → book.config.json
-npm run fetch     list posts → filter to the book → download bodies → content/
+npm run fetch     list posts (feed or collection) → filter to the book → download bodies → content/
 npm run build     content/chapters/*.md → pandoc → out/<name>.epub
 npm run update    fetch + build
 ```
@@ -96,6 +115,75 @@ PSE_CONFIG=./other-book.config.json npm run update
 ```
 
 Copy `book.config.example.json` as a starting point, or run `init` and rename the result. Cached posts are shared across configs, so switching books doesn't re-download anything.
+
+## Images
+Two types of images are downloaded from patreon and included in the EPUB file:
+
+- book cover (uses the collection thumbnail if available, or the campaign avatar icon otherwise)
+- images attached to posts (but not those embedded in the text)
+
+If you don't like the cover image, you can disable it in your `book.config.json`:
+
+```json
+"skipCover": true
+```
+
+Alternatively, you can overwrite the cover by deleting the cached image and placing your own `jpg` or `png` file in the `content/media/cover123456_*` directory. (`123456` is either the collectionId or the campaignId, depending on which type of cover is available for that book)
+
+## Post-processing (advanced)
+
+The `postprocess` option allows tweaking the intermediate markdown chapters (as the last step of the `fetch` subcommand). Post-processing is applied either to specific post IDs or to all posts.
+The general syntax is as follows:
+
+```json
+"postprocess": {
+  "0123456": [
+    {"op": "opname", "op-specific param": "parameter value"},
+    {"op": "second-op"}
+  ],
+  "all": [
+    {"op": ... }
+  ]
+}
+```
+
+### Available operations
+
+| Name | Parameters | Description
+|---|---|---|
+|`chaptersplit`|`expression`<br>`replacement`<br> `original_title`|Split a post into multiple chapters, by promoting matched lines to top-level headings<br>`expression` - string (regular expression) or array [regular expression, flags]. Evaluated per line, not on the whole text<br>`replacement` - modify the heading by doing a `replace(expression, replacement)` (optional)<br>`original_title` - integer; decide what to do with the original post title and the content before the first match. Possible values: 0 = keep (default); 1 = replace, move first match to beginning of document; 2 = replace, copy first match to beginning (only the copy becomes a h1)|
+|`insert`|`line`<br>`content`|Insert additional text before the specified line number<br>`line` - integer (line number), default 1 (= right after the chapter heading)<br>`content` - string (text to insert)|
+
+### Examples
+Inserting `Hello World` at the start of every chapter:
+```json
+"postprocess": {
+  "all": [
+    {"op": "insert", "content": "Hello World"}
+  ]
+}
+```
+
+Adding volume numbers to the table of contents (by adding an additional `h1` before the first chapter of each volume):
+```json
+"postprocess": {
+  "93658743": [
+    {"op": "insert", "line": 0, "content": "# Volume One"}
+  ],
+  "111385499": [
+    {"op": "insert", "line": 0, "content": "# Volume Two"}
+  ]
+}
+```
+
+Split a post containing multiple chapters (marked by `### Chapter 1 - Chapter Title` sub-headings) into discrete chapters for easier navigation, and convert chapter titles to `1. Chapter Title`:
+```json
+"postprocess": {
+  "93658743": [
+    {"op": "chaptersplit", "expression": "^#+ Chapter ([0-9]+) - ", "replacement": "$1. ", "original_title": 1}
+  ]
+}
+```
 
 ## License
 
